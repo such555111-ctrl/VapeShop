@@ -246,11 +246,19 @@
   .pd-price{font-size:16px;color:var(--muted);margin-bottom:18px;font-weight:500;}
   .pd-desc{font-size:14px;line-height:1.8;color:var(--muted);margin-bottom:24px;}
   .label{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;font-weight:500;}
-  .sizes{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:28px;}
-  .size-btn{min-width:48px;padding:10px 14px;border:1.5px solid var(--line);background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:13px;border-radius:6px;cursor:pointer;transition:all .2s var(--ease);font-weight:500;}
-  .size-btn:active{transform:scale(.9);}
+  .sizes{display:flex;flex-direction:column;gap:10px;margin-bottom:28px;}
+  .size-btn{width:100%;min-width:0;padding:13px 16px;border:1.5px solid var(--line);background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:14px;border-radius:8px;cursor:pointer;transition:all .2s var(--ease);font-weight:500;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;}
+  .size-btn:active{transform:scale(.98);}
   .size-btn.active{border-color:var(--accent);color:var(--accent);background:var(--accent-dim);box-shadow:0 0 15px rgba(212,175,55,.1);}
-  .size-btn:hover:not(.active){border-color:var(--muted-dim);}
+  .size-btn:hover:not(.active):not(.out-of-stock){border-color:var(--muted-dim);}
+  .size-btn.out-of-stock{opacity:.4;cursor:default;}
+  .size-btn.out-of-stock .size-name{text-decoration:line-through;}
+  .size-name{flex:1;min-width:0;}
+  .size-stock{flex:0 0 auto;font-size:11px;letter-spacing:.02em;color:var(--muted);font-weight:500;white-space:nowrap;}
+  .size-btn.active .size-stock{color:var(--accent);}
+  .size-stock.low{color:#e2a33d;}
+  .size-btn.active .size-stock.low{color:#e2a33d;}
+  .size-stock.out{color:var(--danger, #ff6b6b);}
   .qty-stepper{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1.5px solid var(--line);border-radius:var(--border-radius-btn);padding:6px;margin-bottom:14px;background:var(--bg);}
   .qty-stepper-btn{flex:0 0 auto;width:38px;height:38px;border-radius:9px;border:none;background:var(--bg-elev);color:var(--text);font-family:var(--font-heading);font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all .2s var(--ease);}
   .qty-stepper-btn:active{transform:scale(.88);}
@@ -981,23 +989,52 @@ function openProduct(id){
   document.getElementById('pdPrice').innerHTML = priceHTML(p);
   document.getElementById('pdDesc').textContent = p.desc;
   const sizesEl = document.getElementById('pdSizes');
-  sizesEl.innerHTML = p.sizes.map((s,i)=>`<button class="size-btn ${i===0?'active':''}" data-size="${s}">${s}</button>`).join('');
-  sizesEl.querySelectorAll('.size-btn').forEach(b=>{
-    b.onclick = ()=>{ sizesEl.querySelectorAll('.size-btn').forEach(x=>x.classList.remove('active')); b.classList.add('active'); };
+  const stockMap = p.stock || {};
+  const tracksStock = !!(p.stock && Object.keys(p.stock).length);
+  let firstAvailable = -1;
+  sizesEl.innerHTML = p.sizes.map((s,i)=>{
+    const stock = tracksStock ? (stockMap[s] ?? 0) : null;
+    const isOut = tracksStock && stock <= 0;
+    if (!isOut && firstAvailable === -1) firstAvailable = i;
+    let stockLabel = '';
+    if (tracksStock){
+      stockLabel = isOut
+        ? '<span class="size-stock out">Нет в наличии</span>'
+        : `<span class="size-stock${stock<=5?' low':''}">Осталось: ${stock}</span>`;
+    }
+    return `<button type="button" class="size-btn${isOut?' out-of-stock':''}" data-size="${s}" data-stock="${tracksStock?stock:''}"${isOut?' disabled':''}><span class="size-name">${s}</span>${stockLabel}</button>`;
+  }).join('');
+  if (firstAvailable === -1) firstAvailable = 0;
+  const sizeBtns = [...sizesEl.querySelectorAll('.size-btn')];
+  sizeBtns.forEach((b,i)=>{
+    if (i === firstAvailable) b.classList.add('active');
+    if (!b.disabled){
+      b.onclick = ()=>{
+        sizeBtns.forEach(x=>x.classList.remove('active'));
+        b.classList.add('active');
+        pdMaxQty = b.dataset.stock !== '' ? Math.max(0, Number(b.dataset.stock)) : 99;
+        setPdQty(1);
+      };
+    }
   });
+  const allOut = tracksStock && p.sizes.every(s => (stockMap[s] ?? 0) <= 0);
   const addBtn = document.getElementById('pdAdd');
-  addBtn.disabled = false;
-  addBtn.textContent = 'Добавить в корзину';
+  addBtn.disabled = allOut;
+  addBtn.textContent = allOut ? 'Нет в наличии' : 'Добавить в корзину';
+  pdMaxQty = (tracksStock && !allOut) ? Math.max(0, stockMap[p.sizes[firstAvailable]] ?? 0) : 99;
   pdQty = 1;
-  document.getElementById('pdQtyVal').textContent = pdQty;
+  setPdQty(1);
   document.getElementById('pdLike').classList.toggle('active', isFav(p.id));
   openSheet('productSheet');
 }
 
 let pdQty = 1;
+let pdMaxQty = 99;
 function setPdQty(n){
-  pdQty = Math.max(1, Math.min(99, n));
+  const max = Math.max(1, pdMaxQty || 99);
+  pdQty = Math.max(1, Math.min(max, n));
   document.getElementById('pdQtyVal').textContent = pdQty;
+  document.getElementById('pdQtyPlus').disabled = pdQty >= max;
 }
 document.getElementById('pdQtyMinus').onclick = () => { setPdQty(pdQty - 1); if (tg) tg.HapticFeedback?.impactOccurred('light'); };
 document.getElementById('pdQtyPlus').onclick = () => { setPdQty(pdQty + 1); if (tg) tg.HapticFeedback?.impactOccurred('light'); };

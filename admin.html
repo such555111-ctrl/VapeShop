@@ -150,6 +150,21 @@
   .badge-opt.active{border-color:var(--accent);color:var(--accent);background:var(--accent-dim);}
   .price-old{color:var(--muted);text-decoration:line-through;margin-right:6px;}
 
+  .variant-list{display:flex;flex-direction:column;gap:8px;margin-top:6px;}
+  .variant-row{display:flex;gap:8px;align-items:center;animation:tileIn .25s var(--ease) both;}
+  .variant-row .variant-name{flex:1;min-width:0;}
+  .variant-row .variant-stock{width:92px;flex:0 0 auto;}
+  .variant-remove{
+    flex:0 0 auto;width:38px;height:38px;border-radius:8px;border:1.5px solid var(--line);
+    background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;transition:all .2s var(--ease);
+  }
+  .variant-remove:hover{border-color:var(--danger);color:var(--danger);background:rgba(255,107,107,.08);}
+  .variant-remove:active{transform:scale(.88);}
+  .variant-add-btn{width:100%;margin-top:10px;}
+  .variant-empty{font-size:12px;color:var(--muted-dim);margin-top:4px;}
+  .variant-hint{display:block;margin-top:4px;font-size:11px;color:var(--muted-dim);text-transform:none;letter-spacing:0;font-weight:400;}
+
   .login-box{max-width:360px;margin:18vh auto 0;text-align:center;position:relative;z-index:1;}
   .login-box .brand{justify-content:center;margin-bottom:8px;}
   .login-box .brand-text{align-items:center;text-align:center;}
@@ -473,8 +488,9 @@
       <button type="button" class="badge-opt" data-badge="instock">В наличии</button>
     </div>
 
-    <label>Вкусы (через запятую)</label>
-    <input type="text" id="fSizes" placeholder="Виноград, Манго-лёд, Кола, Клубника-киви">
+    <label>Вкусы и наличие<span class="variant-hint">укажите вкус и сколько штук есть в наличии — покупатели увидят остаток, а вкус с 0 штук нельзя будет выбрать</span></label>
+    <div class="variant-list" id="variantList"></div>
+    <button type="button" class="btn-outline variant-add-btn" id="variantAddBtn">+ Добавить вкус</button>
 
     <label>Описание</label>
     <textarea id="fDesc" placeholder="Короткое описание товара"></textarea>
@@ -691,7 +707,11 @@ function renderList(){
       <div class="card-body">
         <div class="card-title">${p.name || '(без названия)'}</div>
         <div class="card-sub">${p.category || '—'} · ${priceLineHTML(p)}${badgeTag}</div>
-        <div class="card-sub">Вкусы: ${(p.sizes||[]).join(', ')}</div>
+        <div class="card-sub">Вкусы: ${(p.sizes||[]).map(s => {
+          const st = p.stock || {};
+          if (!(s in st)) return s;
+          return st[s] > 0 ? `${s} (${st[s]} шт)` : `${s} (нет)`;
+        }).join(', ') || '—'}</div>
         <div class="card-sub">${photoCount ? `Фото: ${photoCount}` : 'Без фото'}</div>
         <div class="card-actions">
           <button class="btn-outline btn-icon-label" data-edit="${p.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Изменить</button>
@@ -1077,17 +1097,61 @@ function openModal(id){
   document.getElementById('fCategory').value = p?.category || '';
   document.getElementById('fPrice').value = p?.price || '';
   document.getElementById('fOldPrice').value = p?.old_price || '';
-  document.getElementById('fSizes').value = (p?.sizes||[]).join(', ');
   document.getElementById('fDesc').value = p?.desc || '';
   selectedSwatch = p?.swatch || 0;
   selectedBadge = p?.badge || '';
   uploadedImages = (p?.images && p.images.length) ? [...p.images] : (p?.image ? [p.image] : []);
+  variantRows = (p?.sizes||[]).map(s => ({
+    name: s,
+    stock: (p?.stock && Object.prototype.hasOwnProperty.call(p.stock, s)) ? String(p.stock[s]) : ''
+  }));
+  if (!variantRows.length) variantRows.push({ name:'', stock:'' });
   renderSwatchPicker();
   renderBadgePicker();
   renderPhotoGrid();
+  renderVariantList();
 
   document.getElementById('overlay').classList.add('open');
 }
+
+// --- Вкусы и наличие -----------------------------------------------------
+
+let variantRows = [];
+
+function escAttr(s){
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function renderVariantList(){
+  const wrap = document.getElementById('variantList');
+  if (!variantRows.length){
+    wrap.innerHTML = '<div class="variant-empty">Пока нет ни одного вкуса — добавьте первый.</div>';
+    return;
+  }
+  wrap.innerHTML = variantRows.map((v,i) => `
+    <div class="variant-row">
+      <input type="text" class="variant-name" data-i="${i}" placeholder="Например: Виноград" value="${escAttr(v.name)}">
+      <input type="number" class="variant-stock" data-i="${i}" min="0" step="1" placeholder="Кол-во" value="${escAttr(v.stock)}">
+      <button type="button" class="variant-remove" data-i="${i}" title="Удалить вкус">×</button>
+    </div>
+  `).join('');
+  wrap.querySelectorAll('.variant-name').forEach(inp => {
+    inp.oninput = () => { variantRows[Number(inp.dataset.i)].name = inp.value; };
+  });
+  wrap.querySelectorAll('.variant-stock').forEach(inp => {
+    inp.oninput = () => { variantRows[Number(inp.dataset.i)].stock = inp.value; };
+  });
+  wrap.querySelectorAll('.variant-remove').forEach(btn => {
+    btn.onclick = () => { variantRows.splice(Number(btn.dataset.i), 1); renderVariantList(); };
+  });
+}
+
+document.getElementById('variantAddBtn').onclick = () => {
+  variantRows.push({ name:'', stock:'' });
+  renderVariantList();
+  const inputs = document.querySelectorAll('#variantList .variant-name');
+  inputs[inputs.length-1]?.focus();
+};
 
 function closeModal(){
   document.getElementById('overlay').classList.remove('open');
@@ -1163,16 +1227,36 @@ document.getElementById('saveBtn').onclick = async () => {
   const category = document.getElementById('fCategory').value.trim();
   const price = document.getElementById('fPrice').value;
   const oldPrice = document.getElementById('fOldPrice').value;
-  const sizes = document.getElementById('fSizes').value;
   const desc = document.getElementById('fDesc').value.trim();
 
+  const sizes = [];
+  const stockRaw = {};
+  let anyStockGiven = false;
+  variantRows.forEach(v => {
+    const vName = (v.name || '').trim();
+    if (!vName || sizes.includes(vName)) return;
+    sizes.push(vName);
+    if (v.stock !== '' && v.stock != null) anyStockGiven = true;
+    stockRaw[vName] = v.stock;
+  });
+  // Если админ указал количество хотя бы для одного вкуса — считаем, что
+  // наличие теперь отслеживается для всего товара, а пустые поля = 0 шт.
+  // Если количество нигде не указано — наличие не отслеживается вовсе
+  // (вкус всегда доступен, как раньше).
+  const stock = {};
+  if (anyStockGiven){
+    sizes.forEach(s => {
+      const n = parseInt(stockRaw[s], 10);
+      stock[s] = Number.isFinite(n) && n >= 0 ? n : 0;
+    });
+  }
 
   if (!name || !category || !price){
     document.getElementById('formError').textContent = 'Заполните название, категорию и цену';
     return;
   }
 
-  const payload = { name, category, price, old_price: oldPrice, badge: selectedBadge, sizes, desc, swatch: selectedSwatch, images: uploadedImages };
+  const payload = { name, category, price, old_price: oldPrice, badge: selectedBadge, sizes, stock, desc, swatch: selectedSwatch, images: uploadedImages };
   const btn = document.getElementById('saveBtn');
   btn.disabled = true;
   try {

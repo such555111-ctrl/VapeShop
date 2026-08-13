@@ -133,6 +133,29 @@ def sanitize_old_price(raw):
     return v if v > 0 else None
 
 
+def sanitize_stock(raw, sizes):
+    """Приводит присланное наличие к словарю {вкус: количество (>=0)}.
+
+    Учитываются только вкусы, которые реально есть в sizes — так админка
+    не может создать "зависший" остаток для несуществующего вкуса.
+    Если raw не задан (None) — наличие для товара не отслеживается вовсе
+    (старое поведение: вкус всегда доступен). Пустой словарь {} тоже
+    означает "наличие не отслеживается".
+    """
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    result = {}
+    for size in sizes:
+        if size not in raw:
+            continue
+        try:
+            v = int(float(raw[size]))
+        except (TypeError, ValueError):
+            v = 0
+        result[size] = max(0, v)
+    return result
+
+
 # --- Промокоды -----------------------------------------------------------
 
 def sanitize_positive_int(raw):
@@ -546,6 +569,7 @@ def admin_create_product():
     except (TypeError, ValueError):
         price = 0
     images = sanitize_images(data.get("images") if "images" in data else data.get("image"))
+    final_sizes = sizes or ["One size"]
     product = {
         "id": new_id,
         "name": (data.get("name") or "").strip(),
@@ -553,7 +577,8 @@ def admin_create_product():
         "price": price,
         "old_price": sanitize_old_price(data.get("old_price")),
         "badge": sanitize_badge(data.get("badge")),
-        "sizes": sizes or ["One size"],
+        "sizes": final_sizes,
+        "stock": sanitize_stock(data.get("stock"), final_sizes),
         "swatch": int(data.get("swatch") or 0) % 6,
         "desc": (data.get("desc") or "").strip(),
         "images": images,
@@ -587,6 +612,12 @@ def admin_update_product(pid):
             if "sizes" in data:
                 sizes_raw = data.get("sizes", "")
                 p["sizes"] = [s.strip() for s in sizes_raw.split(",") if s.strip()] if isinstance(sizes_raw, str) else (sizes_raw or p["sizes"])
+            if "stock" in data:
+                p["stock"] = sanitize_stock(data.get("stock"), p["sizes"])
+            elif "sizes" in data:
+                # вкусы изменились, а наличие не прислали — оставляем только
+                # остатки по вкусам, которые всё ещё существуют у товара
+                p["stock"] = {k: v for k, v in (p.get("stock") or {}).items() if k in p["sizes"]}
             if "desc" in data:
                 p["desc"] = (data.get("desc") or "").strip()
             if "swatch" in data:
